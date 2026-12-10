@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html>
+	<head>
+		<title>Snow.</title>
+		
+		<style>
+			html, body {
+				overflow: hidden;
+				height: 100%;
+				background-color: #0d131c;
+			}
+			
+			img {
+				image-rendering: pixelated;
+				image-rendering: crisp-edges;
+			}
+			
+			#ground {
+				background-color: #ffffff;
+				width: 100%;
+				height: 100%;
+				position: fixed;
+				left: 0px;
+				top: 100%;
+				transition: top 1.5s ease-in-out;
+			}
+		</style>
+	</head>
+	
+	<body>
+		<div id="snowflakes">
+			
+		</div>
+		<div id="ground">
+		</div>
+		
+		<script>
+			const rawSave = localStorage.getItem("saved");
+			const save = rawSave ? JSON.parse(rawSave) : {melted: 0.0, filled: 0.0};
+			let meltPercent = save.melted;
+			let fillPercent = save.filled;
+			
+			const ground = document.getElementById("ground");
+			ground.style.top = `${100-fillPercent}%`
+			requestAnimationFrame(() => requestAnimationFrame(() => {
+				ground.style.transition = "top 1.5s ease-in-out";
+			}));
+			
+			const layerpx = 24;
+			const neededCoverage = 0.9;
+			const columnpx = 2;
+			const minSpawnChance = 0.1;
+			const maxSpawnChance = 0.9;
+			const collisionScale = 0.25;
+			
+			function easeInOutBack(t) {
+				const c1 = 1.70158;
+				const c2 = c1 * 1.525;
+				return t < 0.5
+					? (Math.pow(2 * t, 2) * ((c2 + 1) * 2 * t - c2)) / 2
+					: (Math.pow(2 * t - 2, 2) * ((c2 + 1) * (t * 2 - 2) + c2) + 2) / 2;
+			}
+			
+			const swayDist = 100;
+			
+			const sizes = [1,2,4,8,16]
+			
+			let heights = new Float32Array(Math.ceil(window.innerWidth / columnpx) + 1);
+			function groundTopY() {
+				return window.innerHeight * (1 - fillPercent / 100);
+			}
+			
+			function colIndex(px) {
+				return Math.max(0, Math.min(heights.length - 1, Math.floor(px / columnpx)));
+			}
+			
+			let falling = [];
+			let resting = []
+			
+			class flake {
+				constructor() {
+					this.x = Math.floor(Math.random() * (1.5 * window.innerWidth)) - Math.floor(0.25 * window.innerWidth);
+					this.y = -50 - (Math.random() * 500);
+					this.size = Math.floor(Math.random() * 5) + 1;
+					this.fallSpd = sizes[this.size - 1] * 25;
+					this.stopped = false;
+					this.w = 0;
+					this.h = 0;
+					
+					this.element = document.createElement('img');
+					this.element.src = `./assets/${this.size}.png`;
+					this.element.style.width = `${sizes[this.size - 1]/4}%`;
+					this.element.style.height = 'auto';
+					this.element.style.position = 'absolute';
+					this.element.alt = 'Snow.';
+					this.element.style.top = '-100%'
+					
+					document.body.appendChild(this.element);
+					
+					this.startSway();
+				}
+				
+				startSway() {
+					this.swayFromX = this.x;
+					this.swayDir = Math.random() < 0.5 ? -1 : 1;
+					this.swayElapsed = 0;
+					this.swayDist = swayDist + (Math.random() * 200 - 100);
+					this.swayTime = this.swayDist * 50;
+					
+				}
+				
+				move(dt) {
+					if (this.stopped) return false;
+					
+					if (!this.w || !this.h) {
+						this.w = this.element.offsetWidth;
+						this.h = this.element.offsetHeight;
+						if (!this.w || !this.h) return false;
+					}
+					
+					const cw = this.w * collisionScale;
+					const ch = this.h * collisionScale;
+					const offX = (this.w - cw) / 2;
+					const offY = (this.h - ch) / 2;
+					
+					const prevX = this.x;
+					const prevBottom = this.y + offY + ch;
+					
+					this.y += this.fallSpd * dt;
+					
+					this.swayElapsed += dt * 1000;
+					const t = Math.min(this.swayElapsed / this.swayTime, 1);
+					this.x = this.swayFromX + this.swayDir * this.swayDist * easeInOutBack(t);
+					
+					if (t >= 1) {
+						this.startSway();
+					}
+					
+					const pileAt = (x) => {
+						let p = 0;
+						const a = colIndex(x + offX);
+						const b = colIndex(x + offX + cw);
+						for (let c = a; c <= b; c++) {
+							if (heights[c] > p) p = heights[c];
+						}
+						return p;
+					};
+					
+					let pileHeight = pileAt(this.x);
+					if (prevBottom > groundTopY() - pileHeight) {
+						this.x = prevX;
+						pileHeight = pileAt(this.x);
+					}
+					
+					const c0 = colIndex(this.x + offX);
+					const c1 = colIndex(this.x + offX + cw);
+					
+					const surfaceY = groundTopY() - pileHeight;
+					const collisionBottom = this.y + offY + ch;
+					let landed = false;
+					
+					if (collisionBottom >= surfaceY) {
+						this.y = surfaceY - offY - ch;
+						this.stopped = true;
+						for (let c = c0; c <= c1; c++) heights[c] = pileHeight + ch;
+						landed = true;
+					}
+					
+					this.element.style.left = `${this.x}px`;
+					this.element.style.top = `${this.y}px`;
+					return landed;
+				}
+			}
+			
+			function coverage() {
+				let covered= 0;
+				for (let i = 0; i < heights.length; i++) {
+					if (heights[i] >= layerpx) covered++;
+				}
+				return covered / heights.length;
+			}
+			
+			function raiseGround() {
+				const maxFill = 100;
+				const newFill = Math.min(maxFill, fillPercent + (layerpx / window.innerHeight) * 100);
+				const raisedPx = ((newFill - fillPercent) / 100) * window.innerHeight;
+				if (raisedPx <= 0) return false;
+				fillPercent = newFill;
+				ground.style.top = `${100 - fillPercent}%`;
+				
+				for (let i = 0; i < heights.length; i++) {
+					heights[i] = Math.max(0, heights[i] - raisedPx);
+				}
+				
+				const top = groundTopY();
+				resting = resting.filter(f => {
+					if (f.y >= top) {
+						f.element.remove();
+						return false;
+					}
+					return true;
+				});
+				
+				localStorage.setItem("saved", JSON.stringify({melted: meltPercent, filled: fillPercent}));
+				return true;
+			}
+			
+			const timerId = setInterval(() => {
+				const spawnChance = minSpawnChance + (maxSpawnChance - minSpawnChance) * (fillPercent / 100);
+				if (Math.random() < spawnChance) falling.push(new flake());
+				
+				let anyLanded = false;
+				const stillFalling = [];
+				for (const f of falling) {
+					if (f.move(1/24)) {
+						resting.push(f);
+						anyLanded = true;
+					} else {
+						stillFalling.push(f);
+					}
+				}
+				falling = stillFalling;
+				
+				if (anyLanded) {
+					while (fillPercent < 100 && coverage() >= neededCoverage) {
+						if (!raiseGround()) break;
+					}
+				}
+			}, 1000 / 24);
+			
+		</script>
+	</body>
+</html>
