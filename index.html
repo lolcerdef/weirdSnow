@@ -65,6 +65,9 @@
 			}
 			
 			const swayDist = 100;
+				const shakeKick = 250;
+				const shakeKickRand = 450;
+				const shakeDecay = 900;
 			
 			const sizes = [1,2,4,8,16]
 			
@@ -87,6 +90,7 @@
 					this.size = Math.floor(Math.random() * 5) + 1;
 					this.fallSpd = sizes[this.size - 1] * 25;
 					this.stopped = false;
+					this.vy = 0;
 					this.w = 0;
 					this.h = 0;
 					
@@ -129,7 +133,8 @@
 					const prevX = this.x;
 					const prevBottom = this.y + offY + ch;
 					
-					this.y += this.fallSpd * dt;
+					this.y += (this.fallSpd + this.vy) * dt;
+					if (this.vy < 0) this.vy = Math.min(0, this.vy + shakeDecay * dt);
 					
 					this.swayElapsed += dt * 1000;
 					const t = Math.min(this.swayElapsed / this.swayTime, 1);
@@ -239,6 +244,26 @@
 				ground.style.transition = "top 1.5s ease-in-out";
 				localStorage.setItem("saved", JSON.stringify({filled: 0, meltStart: null}));
 			}
+			
+			function shakeSnow() {
+				if (melting || resting.length === 0) return;
+				
+				heights.fill(0);
+				for (const f of resting) {
+					f.stopped = false;
+					f.vy = -(f.fallSpd + shakeKick + Math.random() * shakeKickRand);
+					f.startSway();
+					falling.push(f);
+				}
+				resting = [];
+			}
+			
+			window.addEventListener("keydown", (e) => {
+				if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+					e.preventDefault();
+					shakeSnow();
+				}
+			});
 			
 			const timerId = setInterval(() => {
 				if (melting) return;
