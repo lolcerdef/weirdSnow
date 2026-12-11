@@ -36,9 +36,8 @@
 		
 		<script>
 			const rawSave = localStorage.getItem("saved");
-			const save = rawSave ? JSON.parse(rawSave) : {melted: 0.0, filled: 0.0};
-			let meltPercent = save.melted;
-			let fillPercent = save.filled;
+			const save = rawSave ? JSON.parse(rawSave) : {filled: 0.0};
+			let fillPercent = 100; //save.filled;
 			
 			const ground = document.getElementById("ground");
 			ground.style.top = `${100-fillPercent}%`
@@ -52,6 +51,10 @@
 			const minSpawnChance = 0.1;
 			const maxSpawnChance = 0.9;
 			const collisionScale = 0.25;
+			
+			const meltDuration = 600000;
+			let melting = false;
+			let meltTimeout = null;
 			
 			function easeInOutBack(t) {
 				const c1 = 1.70158;
@@ -201,11 +204,45 @@
 					return true;
 				});
 				
-				localStorage.setItem("saved", JSON.stringify({melted: meltPercent, filled: fillPercent}));
+				localStorage.setItem("saved", JSON.stringify({filled: fillPercent}));
 				return true;
 			}
 			
+			function startMelt(startedAt = Date.now()) {
+				melting = true;
+				for (const f of falling) f.element.remove();
+				for (const f of resting) f.element.remove();
+				falling = [];
+				resting = [];
+				heights.fill(0);
+				
+				const elapsed = Math.min(Date.now() - startedAt, meltDuration);
+				const remaining = meltDuration - elapsed;
+				
+				localStorage.setItem("saved", JSON.stringify({
+					filled: 100, meltStart: startedAt
+				}));
+				
+				ground.style.transition = "none";
+				ground.style.top = `${(elapsed / meltDuration) * 100}%`;
+				ground.offsetHeight;
+				
+				ground.style.transition = `top ${remaining}ms linear`;
+				ground.style.top = "100%";
+				
+				meltTimeout = setTimeout(finishMelt, remaining);
+			}
+			
+			function finishMelt() {
+				melting = false;
+				fillPercent = 0;
+				ground.style.transition = "top 1.5s ease-in-out";
+				localStorage.setItem("saved", JSON.stringify({filled: 0, meltStart: null}));
+			}
+			
 			const timerId = setInterval(() => {
+				if (melting) return;
+				
 				const spawnChance = minSpawnChance + (maxSpawnChance - minSpawnChance) * (fillPercent / 100);
 				if (Math.random() < spawnChance) falling.push(new flake());
 				
@@ -225,9 +262,12 @@
 					while (fillPercent < 100 && coverage() >= neededCoverage) {
 						if (!raiseGround()) break;
 					}
+					if (fillPercent >= 100) startMelt();
 				}
 			}, 1000 / 24);
 			
+			if (save.meltStart) startMelt(save.meltStart);
+			else if (fillPercent >= 100) startMelt();
 		</script>
 	</body>
 </html>
