@@ -37,7 +37,7 @@
 		<script>
 			const rawSave = localStorage.getItem("saved");
 			const save = rawSave ? JSON.parse(rawSave) : {filled: 0.0};
-			let fillPercent = 100; //save.filled;
+			let fillPercent = save.filled;
 			
 			const ground = document.getElementById("ground");
 			ground.style.top = `${100-fillPercent}%`
@@ -264,7 +264,7 @@
 					}
 					if (fillPercent >= 100) startMelt();
 				}
-			}, 1000 / 24);
+			}, 1000 / 5000);
 			
 			if (save.meltStart) startMelt(save.meltStart);
 			else if (fillPercent >= 100) startMelt();
